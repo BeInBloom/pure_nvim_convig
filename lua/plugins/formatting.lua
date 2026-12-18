@@ -108,6 +108,8 @@ require("conform").setup({
     formatters = { prettier = prettier_config },
 })
 
+require("actions.prettier_indent").setup(formatters_by_ft)
+
 vim.keymap.set("n", "<leader>lf", function()
     require("conform").format(format_opts(vim.api.nvim_get_current_buf()))
 end, {
