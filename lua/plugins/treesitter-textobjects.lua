@@ -40,35 +40,16 @@ local select_textobjects = {
     { lhs = "iS", query = "@local.scope", query_group = "locals", desc = "Scope" },
 }
 
-local tag_textobjects = {
-    { lhs = "at", query = "@tag.outer", desc = "Tag outer" },
-    { lhs = "it", query = "@tag.inner", desc = "Tag inner" },
-}
-
-local function set_select_keymaps(definitions, bufnr)
+local function set_select_keymaps(definitions)
     for _, definition in ipairs(definitions) do
         local query_group = definition.query_group or "textobjects"
 
         vim.keymap.set({ "x", "o" }, definition.lhs, function()
             select.select_textobject(definition.query, query_group)
-        end, { buffer = bufnr, desc = definition.desc })
+        end, { desc = definition.desc })
     end
 end
 
 set_select_keymaps(select_textobjects)
 
-local function has_textobject(lang, capture)
-    local ok, query = pcall(vim.treesitter.query.get, lang, "textobjects")
-    return ok and query ~= nil and vim.list_contains(query.captures, capture)
-end
-
--- Built-in at/it stay in filetypes without a @tag query.
-vim.api.nvim_create_autocmd("FileType", {
-    group = vim.api.nvim_create_augroup("my_tag_textobjects", { clear = true }),
-    callback = function(args)
-        local lang = vim.treesitter.language.get_lang(args.match)
-        if lang and has_textobject(lang, "tag.outer") then
-            set_select_keymaps(tag_textobjects, args.buf)
-        end
-    end,
-})
+require("actions.tags").setup()
