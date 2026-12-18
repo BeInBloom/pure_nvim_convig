@@ -78,3 +78,4 @@ assert(count == 1, "Unexpected double formatting")
 vim.bo.ft = "javascript"
 local config = require("conform").get_formatter_config("prettier", 0)
 assert(config.args(config, { buf = 0, filename = "sample.js" })[1] == "--stdin-filepath")
+assert(vim.wait(1000, function() return vim.fn.maparg("gd", "n", false, true).buffer ~= 1 end))
