@@ -20,9 +20,12 @@ local function check_current_file()
 		return
 	end
 	-- Never replace unsaved edits with an externally changed version.
-	if not vim.bo[bufnr].modified then
-		vim.cmd("checktime " .. bufnr)
+	if vim.bo[bufnr].modified then
+		vim.b[bufnr].pending_external_check = true
+		return
 	end
+	vim.cmd("checktime " .. bufnr)
+	vim.b[bufnr].pending_external_check = nil
 end
 
 local function watch_current_file()
@@ -82,6 +85,29 @@ function M.setup()
 	vim.api.nvim_create_autocmd("FocusGained", {
 		group = file_watch_group,
 		callback = check_current_file,
+	})
+
+	-- Undo can make the buffer clean again without another filesystem event.
+	vim.api.nvim_create_autocmd("TextChanged", {
+		group = file_watch_group,
+		callback = function(args)
+			local buf = args.buf
+			if not vim.b[buf].pending_external_check or vim.bo[buf].modified then
+				return
+			end
+			vim.schedule(function()
+				if vim.api.nvim_get_current_buf() == buf and vim.b[buf].pending_external_check then
+					check_current_file()
+				end
+			end)
+		end,
+	})
+
+	vim.api.nvim_create_autocmd("BufWritePost", {
+		group = file_watch_group,
+		callback = function(args)
+			vim.b[args.buf].pending_external_check = nil
+		end,
 	})
 
 	vim.api.nvim_create_autocmd("BufWipeout", {
