@@ -10,7 +10,6 @@ local external_format_clients = {
 	cssls = true,
 	eslint = true,
 	html = true,
-	svelte = true,
 	ts_ls = true,
 }
 

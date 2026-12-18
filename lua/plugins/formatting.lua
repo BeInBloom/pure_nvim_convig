@@ -11,7 +11,6 @@ local prettier_filetypes = {
     "javascriptreact",
     "typescript",
     "typescriptreact",
-    "svelte",
 }
 
 local lsp_format_priority = {
@@ -25,6 +24,40 @@ local formatters_by_ft = {}
 
 for _, filetype in ipairs(prettier_filetypes) do
     formatters_by_ft[filetype] = { "prettier" }
+end
+
+formatters_by_ft.svelte = { "prettier", lsp_format = "fallback", name = "svelte" }
+
+local function prettier_config(bufnr)
+    if vim.bo[bufnr].filetype ~= "svelte" then
+        return nil
+    end
+
+    local command, plugin
+    for dir in vim.fs.parents(vim.api.nvim_buf_get_name(bufnr)) do
+        local modules = dir .. "/node_modules"
+        local bin = modules .. "/.bin/prettier"
+        local entry = modules .. "/prettier-plugin-svelte/plugin.js"
+        if not command and vim.fn.executable(bin) == 1 then
+            command = bin
+        end
+        if not plugin and vim.fn.filereadable(entry) == 1 then
+            plugin = entry
+        end
+        if command and plugin then
+            return { command = command, prepend_args = { "--plugin", plugin } }
+        end
+    end
+
+    local mason = vim.fn.stdpath("data") .. "/mason"
+    command = mason .. "/bin/prettier"
+    plugin = mason .. "/packages/prettier/node_modules/prettier-plugin-svelte/plugin.js"
+    if vim.fn.executable(command) == 1 and vim.fn.filereadable(plugin) == 1 then
+        return { command = command, prepend_args = { "--plugin", plugin } }
+    end
+
+    -- Conform falls back only when the formatter is unavailable, not when it fails.
+    return { condition = function() return false end }
 end
 
 local function get_lsp_format_client(bufnr)
@@ -56,7 +89,10 @@ local function get_lsp_format_client(bufnr)
 end
 
 local function format_opts(bufnr)
-    local client = get_lsp_format_client(bufnr)
+    local client
+    if vim.bo[bufnr].filetype ~= "svelte" then
+        client = get_lsp_format_client(bufnr)
+    end
 
     return {
         bufnr = bufnr,
@@ -69,25 +105,7 @@ end
 require("conform").setup({
     formatters_by_ft = formatters_by_ft,
     format_on_save = format_opts,
-    formatters = {
-        prettier = {
-            prepend_args = function()
-                local plugin = vim.fs.joinpath(
-                    vim.fn.stdpath("data"),
-                    "mason",
-                    "packages",
-                    "prettier",
-                    "node_modules",
-                    "prettier-plugin-svelte",
-                    "plugin.js"
-                )
-                if vim.uv.fs_stat(plugin) then
-                    return { "--plugin", plugin }
-                end
-                return {}
-            end,
-        },
-    },
+    formatters = { prettier = prettier_config },
 })
 
 vim.keymap.set("n", "<leader>lf", function()
