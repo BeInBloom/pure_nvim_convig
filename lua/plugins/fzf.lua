@@ -20,7 +20,6 @@ fzf.setup({
 		},
 		fzf = {
 			["ctrl-a"] = "toggle-all",
-			["ctrl-t"] = "first",
 			["ctrl-g"] = "last",
 			["ctrl-d"] = "half-page-down",
 			["ctrl-u"] = "half-page-up",
@@ -28,10 +27,9 @@ fzf.setup({
 	},
 	actions = {
 		files = {
+			true,
 			["default"] = actions.file_edit_or_qf,
 			["ctrl-q"] = actions.file_sel_to_qf,
-			["ctrl-h"] = actions.toggle_hidden,
-			["ctrl-i"] = actions.toggle_ignore,
 		},
 	},
 })

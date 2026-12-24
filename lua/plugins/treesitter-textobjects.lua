@@ -1,5 +1,5 @@
 vim.pack.add({
-    { src = "https://github.com/nvim-treesitter/nvim-treesitter-textobjects" },
+    { src = "https://github.com/nvim-treesitter/nvim-treesitter-textobjects", version = "main" },
 })
 
 local select = require("nvim-treesitter-textobjects.select")

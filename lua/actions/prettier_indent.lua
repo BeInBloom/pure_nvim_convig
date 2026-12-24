@@ -25,7 +25,7 @@ local function resolve(buf, state, revision)
 		"node", "--permission", "--allow-fs-read=*", helper,
 		state.path, executable, server and "svelte" or "prettier",
 	}
-	vim.system(args, { cwd = info.cwd, text = true, timeout = 3000 }, vim.schedule_wrap(function(result)
+	local ok, err = pcall(vim.system, args, { cwd = info.cwd, text = true, timeout = 3000 }, vim.schedule_wrap(function(result)
 		if buffers[buf] ~= state or revision ~= state.revision or not vim.api.nvim_buf_is_loaded(buf) then
 			return
 		end
@@ -41,6 +41,9 @@ local function resolve(buf, state, revision)
 		state.style = style
 		apply(buf, style)
 	end))
+	if not ok and buffers[buf] == state and revision == state.revision and vim.api.nvim_buf_is_loaded(buf) then
+		vim.notify_once("Prettier indent: " .. tostring(err), vim.log.levels.WARN)
+	end
 end
 
 local function refresh(buf, state)
@@ -74,10 +77,13 @@ local function watch(dir, buf)
 		end
 		local users = {}
 		local ok = handle:start(dir, {}, function(err, name)
-			if not err and name and is_config(name) then
+			if not err and (not name or is_config(name)) then
 				vim.schedule(function()
 					for id in pairs(users) do
-						refresh(id, buffers[id])
+						local state = buffers[id]
+						if state then
+							refresh(id, state)
+						end
 					end
 				end)
 			end
@@ -111,6 +117,19 @@ end
 
 function M.setup(filetypes)
 	local group = vim.api.nvim_create_augroup("PrettierIndent", { clear = true })
+	vim.api.nvim_create_user_command("PrettierIndentRefresh", function(opts)
+		if opts.bang then
+			for buf, state in pairs(buffers) do
+				refresh(buf, state)
+			end
+			return
+		end
+		local buf = vim.api.nvim_get_current_buf()
+		local state = buffers[buf]
+		if state then
+			refresh(buf, state)
+		end
+	end, { bang = true, desc = "Refresh Prettier indentation for the current buffer (!: all buffers)" })
 	vim.api.nvim_create_autocmd({ "FileType", "BufFilePost" }, {
 		group = group,
 		callback = function(ev)
@@ -127,7 +146,10 @@ function M.setup(filetypes)
 			end
 			if ev.event == "FileType" then
 				local undo = vim.b[buf].undo_ftplugin or ""
-				vim.b[buf].undo_ftplugin = (undo ~= "" and undo .. " | " or "") .. "setlocal et< sw< ts< sts<"
+				local setting = "setlocal et< sw< ts< sts<"
+				if not undo:find(setting, 1, true) then
+					vim.b[buf].undo_ftplugin = (undo ~= "" and undo .. " | " or "") .. setting
+				end
 			end
 			apply(buf, state and state.style or defaults)
 			if path == "" or state then

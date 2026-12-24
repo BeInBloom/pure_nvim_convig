@@ -1,15 +1,27 @@
-local root_markers = {
-	{ ".luarc.json", ".luarc.jsonc", ".emmyrc.json" },
-	{ ".luacheckrc", ".stylua.toml", "stylua.toml", "selene.toml", "selene.yml" },
-	{ ".git" },
-}
+local nvim_config = vim.fs.normalize(vim.fn.stdpath("config"))
 
 return {
-	cmd = { "lua-language-server" },
-	filetypes = { "lua" },
-	root_dir = function(bufnr, on_dir)
-		local filename = vim.api.nvim_buf_get_name(bufnr)
-		on_dir(vim.fs.root(filename, root_markers) or vim.fs.dirname(filename))
+	on_init = function(client)
+		local folder = client.workspace_folders and client.workspace_folders[1]
+		if not folder or vim.fs.normalize(folder.name) ~= nvim_config then
+			return
+		end
+		if vim.uv.fs_stat(folder.name .. "/.luarc.json") or vim.uv.fs_stat(folder.name .. "/.luarc.jsonc") then
+			return
+		end
+
+		client.config.settings.Lua = vim.tbl_deep_extend("force", client.config.settings.Lua, {
+			runtime = {
+				version = "LuaJIT",
+				path = { "lua/?.lua", "lua/?/init.lua" },
+			},
+			diagnostics = {
+				globals = { "vim" },
+			},
+			workspace = {
+				library = { vim.env.VIMRUNTIME },
+			},
+		})
 	end,
 	settings = {
 		Lua = {
@@ -18,10 +30,8 @@ return {
 			},
 			diagnostics = {
 				enable = true,
-				globals = { "vim" },
 			},
 			workspace = {
-				library = { vim.env.VIMRUNTIME },
 				checkThirdParty = false,
 			},
 		},

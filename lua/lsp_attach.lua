@@ -82,6 +82,27 @@ local function refresh_maps(bufnr, detaching_id)
 	end)
 end
 
+local function refresh_client_maps(client_id)
+	local client = vim.lsp.get_client_by_id(client_id)
+	if not client then
+		return
+	end
+	for bufnr in pairs(client.attached_buffers) do
+		if vim.api.nvim_buf_is_valid(bufnr) then
+			refresh_maps(bufnr)
+		end
+	end
+end
+
+for _, method in ipairs({ "client/registerCapability", "client/unregisterCapability" }) do
+	local original = vim.lsp.handlers[method]
+	vim.lsp.handlers[method] = function(err, params, ctx, config)
+		local result = original(err, params, ctx, config)
+		refresh_client_maps(ctx.client_id)
+		return result
+	end
+end
+
 vim.api.nvim_create_autocmd({ "LspAttach", "LspDetach" }, {
 	group = lsp_augroup,
 	callback = function(args)

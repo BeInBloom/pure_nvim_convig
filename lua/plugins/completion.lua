@@ -31,7 +31,7 @@ require("blink.cmp").setup({
 		["<C-l>"] = { "snippet_forward", "fallback" },
 		["<C-h>"] = { "snippet_backward", "fallback" },
 		["<CR>"] = { "accept", "fallback" },
-		["<C-e>"] = { "hide" },
+		["<C-e>"] = { "hide", "fallback" },
 	},
 
 	appearance = {

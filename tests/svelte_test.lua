@@ -21,6 +21,72 @@ assert(root_for("project/src/New.svelte") == project)
 assert(root_for("untitled://Test.svelte") == nil)
 
 assert(root_for("/nvim-test-standalone/New.svelte") == "/nvim-test-standalone")
+
+local svelte_config = vim.lsp.config.svelte
+local function mock_client(id, root)
+	return {
+		id = id,
+		root_dir = root,
+		stopped = false,
+		notifications = {},
+		is_stopped = function(self)
+			return self.stopped
+		end,
+		notify = function(self, method, params)
+			table.insert(self.notifications, { method = method, params = params })
+		end,
+		exec_cmd = function(self, command)
+			self.migration = command
+		end,
+	}
+end
+
+local function write_typescript(path)
+	vim.fn.writefile({ "const value = 1;" }, path)
+	vim.cmd.edit(vim.fn.fnameescape(path))
+	vim.cmd("silent write")
+end
+
+local other = vim.fn.getcwd() .. "/other"
+vim.fn.mkdir(other .. "/src", "p")
+vim.fn.mkdir(other .. "/.git", "p")
+local first = mock_client(9101, project)
+local second = mock_client(9102, other)
+local component = vim.fn.bufadd(project .. "/src/Watcher.svelte")
+local second_component = vim.fn.bufadd(project .. "/src/WatcherTwo.svelte")
+local other_component = vim.fn.bufadd(other .. "/src/Watcher.svelte")
+svelte_config.on_attach(first, component)
+svelte_config.on_attach(first, second_component)
+svelte_config.on_attach(second, other_component)
+
+local first_ts = project .. "/src/watcher.ts"
+local second_ts = other .. "/src/watcher.ts"
+write_typescript(first_ts)
+assert(#first.notifications == 1, "Repeated attach must install only one watcher per client")
+assert(first.notifications[1].method == "$/onDidChangeTsOrJsFile")
+assert(first.notifications[1].params.uri == vim.uri_from_fname(first_ts))
+assert(#second.notifications == 0, "Svelte watcher notified a client from another root")
+write_typescript(second_ts)
+assert(#first.notifications == 1)
+assert(#second.notifications == 1)
+
+first.stopped = true
+write_typescript(first_ts)
+assert(#first.notifications == 1, "Stopped Svelte client received a notification")
+first.stopped = false
+svelte_config.on_exit(0, 0, first.id)
+write_typescript(first_ts)
+assert(#first.notifications == 1, "Svelte watcher survived client exit")
+svelte_config.on_exit(0, 0, second.id)
+write_typescript(second_ts)
+assert(#second.notifications == 1, "Second Svelte watcher survived client exit")
+
+vim.api.nvim_buf_call(component, function()
+	vim.cmd("LspMigrateToSvelte5")
+end)
+assert(first.migration and first.migration.command == "migrate_to_svelte_5")
+assert(first.migration.arguments[1] == vim.uri_from_bufnr(component))
+
 vim.fn.mkdir("loose/.git", "p")
 vim.lsp.enable("svelte")
 vim.cmd.edit("loose/New.svelte")

@@ -26,6 +26,20 @@ for _, ft in ipairs({ "html", "svelte", "vue", "heex", "javascript", "javascript
 	edit("<div>|a<b>b</b>c</div>", "vitd", "<div></div>")
 end
 
+vim.bo.ft = "vue"
+edit("<template> | <div>text</div></template><script>let x = 1</script>", "dit", "<template></template><script>let x = 1</script>")
+edit("<tem|plate><div>text</div></template><script>let x = 1</script>", "dat", "<script>let x = 1</script>")
+edit("<template></template><script>|let x = 1</script>", "dit", "<template></template><script></script>")
+edit("<template></template><script>|let x = 1</script><style></style>", "dat", "<template></template><style></style>")
+edit("<template></template><style>|.a { color: red; }</style>", "dit", "<template></template><style></style>")
+edit("<template></template><style>|.a { color: red; }</style>", "dat", "<template></template>")
+edit("<template>|</template><script></script><style></style>", "dit", "<template></template><script></script><style></style>")
+edit("<tem|plate /><script></script><style></style>", "dit", "<template /><script></script><style></style>")
+edit("<tem|plate /><script></script><style></style>", "dat", "<script></script><style></style>")
+edit("<template><section><div>|text</div></section></template>", "dit", "<template><section><div></div></section></template>")
+edit("<template><section><div>|text</div></section></template>", "dat", "<template><section></section></template>")
+edit("<template><section><div><b>|text</b></div></section></template>", "dit", "<template><section><div><b></b></div></section></template>")
+
 vim.bo.ft = "html"
 edit("<div></div>| <span>abc</span>", "dat", "<div></div> <span>abc</span>")
 edit("<script>|let x = 1</script>", "dit", "<script></script>")

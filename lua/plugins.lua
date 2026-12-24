@@ -1,3 +1,17 @@
+vim.api.nvim_create_autocmd("PackChanged", {
+	group = vim.api.nvim_create_augroup("my_nvim_treesitter_pack", { clear = true }),
+	callback = function(ev)
+		local name, kind = ev.data.spec.name, ev.data.kind
+		if name ~= "nvim-treesitter" or (kind ~= "install" and kind ~= "update") then
+			return
+		end
+		if not ev.data.active then
+			vim.cmd.packadd("nvim-treesitter")
+		end
+		vim.cmd.TSUpdate()
+	end,
+})
+
 require("plugins.treesitter")
 require("plugins.colorscheme")
 require("plugins.completion")

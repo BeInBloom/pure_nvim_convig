@@ -1,38 +1,53 @@
 local M = {}
 
--- Watch the directory rather than the file: many editors replace files by rename.
-local watcher, watched_buffer, watched_path
-local check_scheduled = false
+local watcher
+local pending = {}
+local reload_scheduled = {}
 
-local function stop_watching()
-	if watcher then
-		watcher:stop()
-		watcher:close()
-		watcher = nil
+local function set_pending(bufnr, value)
+	pending[bufnr] = value or nil
+	if vim.api.nvim_buf_is_valid(bufnr) then
+		vim.b[bufnr].pending_external_check = value or nil
 	end
-	watched_buffer, watched_path = nil, nil
-	check_scheduled = false
+end
+
+local function report_error(action, bufnr, err)
+	if tostring(err):find("E211:", 1, true) then
+		return
+	end
+	vim.api.nvim_echo({
+		{ ("file_watch: %s failed for buffer %d: %s"):format(action, bufnr, err) },
+	}, true, { err = true })
+end
+
+local function check_file(bufnr)
+	if not vim.api.nvim_buf_is_loaded(bufnr) or vim.bo[bufnr].buftype ~= ""
+		or vim.api.nvim_buf_get_name(bufnr) == "" then
+		return
+	end
+	local ok, err = pcall(vim.cmd.checktime, bufnr)
+	if not ok then
+		report_error("checktime", bufnr, err)
+	end
 end
 
 local function check_current_file()
-	local bufnr = vim.api.nvim_get_current_buf()
-	if vim.bo[bufnr].buftype ~= "" or vim.api.nvim_buf_get_name(bufnr) == "" then
-		return
+	check_file(vim.api.nvim_get_current_buf())
+end
+
+local function stop_watching()
+	if watcher then
+		watcher.handle:stop()
+		watcher.handle:close()
+		watcher = nil
 	end
-	-- Never replace unsaved edits with an externally changed version.
-	if vim.bo[bufnr].modified then
-		vim.b[bufnr].pending_external_check = true
-		return
-	end
-	vim.cmd("checktime " .. bufnr)
-	vim.b[bufnr].pending_external_check = nil
 end
 
 local function watch_current_file()
 	local bufnr = vim.api.nvim_get_current_buf()
 	local name = vim.api.nvim_buf_get_name(bufnr)
 	local path = name ~= "" and vim.fn.fnamemodify(name, ":p") or nil
-	if watcher and bufnr == watched_buffer and path == watched_path then
+	if watcher and watcher.bufnr == bufnr and watcher.path == path then
 		return
 	end
 
@@ -41,34 +56,55 @@ local function watch_current_file()
 		return
 	end
 
-	local fs_event = vim.uv.new_fs_event()
-	if not fs_event then
-		return
-	end
+	-- nvim.autoread stops watching a missing file. Keep a directory watch so
+	-- atomic replacements and later recreation still trigger a check.
 	local real_path = vim.uv.fs_realpath(path) or path
 	local basename = vim.fs.basename(real_path)
-	-- A symlink's own directory never sees the target change.
-	local watch_dir = vim.fs.dirname(real_path)
-	local ok = fs_event:start(watch_dir, {}, function(err, filename)
+	local handle = vim.uv.new_fs_event()
+	if not handle then
+		return
+	end
+	local state = { bufnr = bufnr, path = path, handle = handle }
+	local ok = handle:start(vim.fs.dirname(real_path), {}, function(err, filename)
 		if err or (filename and vim.fs.basename(filename) ~= basename) then
 			return
 		end
-		if check_scheduled then
-			return
-		end
-		check_scheduled = true
 		vim.schedule(function()
-			check_scheduled = false
-			if watcher == fs_event and watched_path == path then
-				check_current_file()
+			if watcher == state then
+				check_file(bufnr)
 			end
 		end)
 	end)
 	if not ok then
-		fs_event:close()
+		handle:close()
 		return
 	end
-	watcher, watched_buffer, watched_path = fs_event, bufnr, path
+	watcher = state
+end
+
+local function schedule_reload(bufnr)
+	if not pending[bufnr] or reload_scheduled[bufnr] then
+		return
+	end
+	reload_scheduled[bufnr] = true
+	vim.schedule(function()
+		reload_scheduled[bufnr] = nil
+		if not pending[bufnr] or not vim.api.nvim_buf_is_loaded(bufnr)
+			or vim.bo[bufnr].modified or vim.bo[bufnr].buftype ~= ""
+			or vim.api.nvim_buf_get_name(bufnr) == "" then
+			return
+		end
+		local ok, err = pcall(vim.api.nvim_buf_call, bufnr, function()
+			if vim.bo[bufnr].modified then
+				return
+			end
+			set_pending(bufnr, nil)
+			vim.cmd("silent edit!")
+		end)
+		if not ok then
+			report_error("edit!", bufnr, err)
+		end
+	end)
 end
 
 function M.setup()
@@ -76,7 +112,10 @@ function M.setup()
 
 	vim.api.nvim_create_autocmd({ "BufEnter", "WinEnter", "BufFilePost" }, {
 		group = file_watch_group,
-		callback = function()
+		callback = function(args)
+			if args.event == "BufFilePost" then
+				set_pending(args.buf, nil)
+			end
 			watch_current_file()
 			check_current_file()
 		end,
@@ -87,33 +126,40 @@ function M.setup()
 		callback = check_current_file,
 	})
 
-	-- Undo can make the buffer clean again without another filesystem event.
-	vim.api.nvim_create_autocmd("TextChanged", {
+	vim.api.nvim_create_autocmd("FileChangedShell", {
 		group = file_watch_group,
 		callback = function(args)
-			local buf = args.buf
-			if not vim.b[buf].pending_external_check or vim.bo[buf].modified then
+			if vim.v.fcs_reason ~= "conflict" then
 				return
 			end
-			vim.schedule(function()
-				if vim.api.nvim_get_current_buf() == buf and vim.b[buf].pending_external_check then
-					check_current_file()
-				end
-			end)
+			set_pending(args.buf, true)
+			vim.v.fcs_choice = ""
 		end,
 	})
 
-	vim.api.nvim_create_autocmd("BufWritePost", {
+	-- Undo can make the buffer clean after checktime has already consumed the timestamp change.
+	vim.api.nvim_create_autocmd("TextChanged", {
 		group = file_watch_group,
 		callback = function(args)
-			vim.b[args.buf].pending_external_check = nil
+			if pending[args.buf] then
+				schedule_reload(args.buf)
+			end
+		end,
+	})
+
+	vim.api.nvim_create_autocmd({ "BufReadPost", "BufWritePost" }, {
+		group = file_watch_group,
+		callback = function(args)
+			set_pending(args.buf, nil)
 		end,
 	})
 
 	vim.api.nvim_create_autocmd("BufWipeout", {
 		group = file_watch_group,
 		callback = function(args)
-			if args.buf == watched_buffer then
+			set_pending(args.buf, nil)
+			reload_scheduled[args.buf] = nil
+			if watcher and watcher.bufnr == args.buf then
 				stop_watching()
 			end
 		end,
